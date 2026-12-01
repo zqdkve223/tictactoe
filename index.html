@@ -82,6 +82,10 @@
       filter: brightness(1.08);
     }
 
+    .copy-btn {
+      background: #2e7d5b;
+    }
+
     .restart-btn {
       background: #555b66;
     }
@@ -124,6 +128,10 @@
       cursor: pointer;
     }
 
+    .cell:hover {
+      background: var(--cell-hover);
+    }
+
     .cell.o-mark {
       color: #ff8c69;
     }
@@ -145,11 +153,12 @@
 <body>
   <div class="top-bar">
     <div class="room-box">
-      <input id="roomInput" type="text" value="room-60" placeholder="اسم الغرفة" />
-      <button id="joinBtn">دخول الغرفة</button>
+      <input id="roomInput" type="text" value="xo-60-room1" placeholder="اسم الغرفة" />
+      <button id="joinBtn" type="button">دخول الغرفة</button>
+      <button id="copyLinkBtn" type="button" class="copy-btn">نسخ الرابط</button>
       <span id="roleBadge" class="role-badge">دورك: X</span>
     </div>
-    <button id="restartBtn" class="restart-btn">إعادة اللعب</button>
+    <button id="restartBtn" type="button" class="restart-btn">إعادة اللعب</button>
   </div>
 
   <div id="status" class="status">أدخل اسم غرفة واضغط دخول الغرفة</div>
@@ -158,44 +167,39 @@
     <div id="board" class="board"></div>
   </div>
 
-  <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import {
-      getDatabase, ref, set, get, onValue, child
-    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
-
-    // استبدل هذه القيم ببيانات مشروعك من Firebase Console
-    const firebaseConfig = {
-      apiKey: "YOUR_API_KEY",
-      authDomain: "YOUR_PROJECT.firebaseapp.com",
-      databaseURL: "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
-      projectId: "YOUR_PROJECT",
-      storageBucket: "YOUR_PROJECT.appspot.com",
-      messagingSenderId: "YOUR_SENDER_ID",
-      appId: "YOUR_APP_ID"
-    };
-
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script>
     const ROWS = 6;
     const COLS = 10;
     const WIN_COUNT = 4;
-
-    const app = initializeApp(firebaseConfig);
-    const db = getDatabase(app);
 
     const boardEl = document.getElementById("board");
     const statusEl = document.getElementById("status");
     const roomInput = document.getElementById("roomInput");
     const joinBtn = document.getElementById("joinBtn");
+    const copyLinkBtn = document.getElementById("copyLinkBtn");
     const restartBtn = document.getElementById("restartBtn");
     const roleBadge = document.getElementById("roleBadge");
 
+    let peer = null;
+    let conn = null;
     let myRole = "X";
+    let isConnected = false;
     let currentRoom = "";
-    let unsubscribeRoom = null;
-    let latestState = null;
+
+    let gameState = {
+      board: emptyBoard(),
+      turn: "X",
+      winner: null,
+      winCells: []
+    };
 
     function emptyBoard() {
       return Array.from({ length: ROWS }, () => Array(COLS).fill(""));
+    }
+
+    function sanitizeRoomId(name) {
+      return "xo60-" + name.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-");
     }
 
     function checkWin(grid) {
@@ -224,111 +228,208 @@
       return null;
     }
 
-    function renderBoard(state) {
-      latestState = state;
+    function renderBoard() {
       boardEl.innerHTML = "";
-      const winSet = new Set((state.winCells || []).map(([r, c]) => `${r}-${c}`));
+      const winSet = new Set((gameState.winCells || []).map(([r, c]) => `${r}-${c}`));
 
       for (let r = 0; r < ROWS; r++) {
         for (let c = 0; c < COLS; c++) {
-          const val = state.board[r][c];
+          const val = gameState.board[r][c];
           const btn = document.createElement("div");
           btn.className = "cell";
           if (val === "O") btn.classList.add("o-mark");
           if (winSet.has(`${r}-${c}`)) btn.classList.add("win");
           btn.textContent = val;
-
           btn.addEventListener("click", () => handleMove(r, c));
           boardEl.appendChild(btn);
         }
       }
 
-      if (state.winner === "TIE") {
+      if (!isConnected) {
+        statusEl.style.color = "#ffffff";
+        return;
+      }
+
+      if (gameState.winner === "TIE") {
         statusEl.textContent = "تعادل! امتلأت المربعات الـ 60";
         statusEl.style.color = "#ffde57";
-      } else if (state.winner) {
-        statusEl.textContent = `${state.winner} هو الفائز!`;
+      } else if (gameState.winner) {
+        statusEl.textContent = `${gameState.winner} هو الفائز!`;
         statusEl.style.color = "#ffde57";
       } else {
-        const turnText = state.turn === myRole ? "دورك الآن" : `بانتظار اللاعب ${state.turn}`;
-        statusEl.textContent = `الدور الحالي: ${state.turn} (${turnText})`;
+        const turnText = gameState.turn === myRole ? "دورك الآن" : `بانتظار اللاعب ${gameState.turn}`;
+        statusEl.textContent = `الدور الحالي: ${gameState.turn} (${turnText})`;
         statusEl.style.color = "#ffffff";
       }
     }
 
-    async function handleMove(r, c) {
-      if (!currentRoom || !latestState) return;
-      if (latestState.winner) return;
-      if (latestState.turn !== myRole) return;
-      if (latestState.board[r][c] !== "") return;
+    function syncAndRender() {
+      renderBoard();
+      if (conn && conn.open) {
+        conn.send({ type: "STATE", state: gameState });
+      }
+    }
 
-      const nextBoard = latestState.board.map(row => [...row]);
+    function handleMove(r, c) {
+      if (!isConnected) return;
+      if (gameState.winner) return;
+      if (gameState.turn !== myRole) return;
+      if (gameState.board[r][c] !== "") return;
+
+      const nextBoard = gameState.board.map(row => [...row]);
       nextBoard[r][c] = myRole;
 
       const result = checkWin(nextBoard);
-      const nextTurn = myRole === "X" ? "O" : "X";
-
-      await set(ref(db, `rooms/${currentRoom}`), {
+      gameState = {
         board: nextBoard,
-        turn: nextTurn,
+        turn: myRole === "X" ? "O" : "X",
         winner: result ? result.winner : null,
-        winCells: result ? result.winCells : [],
-        players: latestState.players || { X: true, O: false }
-      });
+        winCells: result ? result.winCells : []
+      };
+
+      syncAndRender();
     }
 
-    async function joinRoom() {
-      const roomName = roomInput.value.trim();
-      if (!roomName) return;
-      currentRoom = roomName;
+    function setupConnection(activeConn) {
+      conn = activeConn;
 
-      const roomRef = ref(db, `rooms/${roomName}`);
-      const snap = await get(roomRef);
-
-      if (!snap.exists()) {
-        myRole = "X";
-        const initial = {
-          board: emptyBoard(),
-          turn: "X",
-          winner: null,
-          winCells: [],
-          players: { X: true, O: false }
-        };
-        await set(roomRef, initial);
-      } else {
-        const data = snap.val();
-        if (!data.players || !data.players.O) {
-          myRole = "O";
-          await set(child(roomRef, "players/O"), true);
+      conn.on("open", () => {
+        isConnected = true;
+        if (myRole === "X") {
+          gameState = {
+            board: emptyBoard(),
+            turn: "X",
+            winner: null,
+            winCells: []
+          };
+          syncAndRender();
         } else {
-          myRole = "X";
+          renderBoard();
         }
-      }
+      });
 
-      roleBadge.textContent = `دورك: ${myRole}`;
-
-      if (unsubscribeRoom) unsubscribeRoom();
-      unsubscribeRoom = onValue(roomRef, (snapshot) => {
-        if (snapshot.exists()) {
-          const val = snapshot.val();
-          val.board = val.board || emptyBoard();
-          renderBoard(val);
+      conn.on("data", (msg) => {
+        if (msg && msg.type === "STATE" && msg.state) {
+          gameState = msg.state;
+          renderBoard();
         }
+      });
+
+      conn.on("close", () => {
+        isConnected = false;
+        statusEl.textContent = "انقطع الاتصال مع اللاعب الآخر";
+        statusEl.style.color = "#ff8c69";
       });
     }
 
-    restartBtn.addEventListener("click", async () => {
-      if (!currentRoom) return;
-      await set(ref(db, `rooms/${currentRoom}`), {
+    function cleanupPeer() {
+      isConnected = false;
+      if (conn) {
+        conn.close();
+        conn = null;
+      }
+      if (peer) {
+        peer.destroy();
+        peer = null;
+      }
+    }
+
+    function joinRoom() {
+      const rawName = roomInput.value.trim();
+      if (!rawName) return;
+
+      cleanupPeer();
+      currentRoom = rawName;
+      const roomId = sanitizeRoomId(rawName);
+
+      gameState = {
         board: emptyBoard(),
         turn: "X",
         winner: null,
-        winCells: [],
-        players: (latestState && latestState.players) || { X: true, O: true }
+        winCells: []
+      };
+      renderBoard();
+
+      // نحاول أولاً إنشاء الغرفة كـ X؛ وإذا كانت الغرفة مستخدمة نلتحق كـ O
+      myRole = "X";
+      roleBadge.textContent = "دورك: X";
+      statusEl.textContent = "جاري إنشاء الغرفة وانتظار اللاعب الآخر...";
+
+      const hostPeer = new Peer(roomId);
+      peer = hostPeer;
+
+      hostPeer.on("open", () => {
+        statusEl.textContent = "الغرفة جاهزة! انسخ الرابط وأرسله للاعب الآخر";
       });
+
+      hostPeer.on("connection", (incomingConn) => {
+        setupConnection(incomingConn);
+      });
+
+      hostPeer.on("error", (err) => {
+        if (err && err.type === "unavailable-id") {
+          hostPeer.destroy();
+          myRole = "O";
+          roleBadge.textContent = "دورك: O";
+          statusEl.textContent = "جاري الاتصال بالغرفة...";
+
+          const guestPeer = new Peer();
+          peer = guestPeer;
+
+          guestPeer.on("open", () => {
+            const outgoing = guestPeer.connect(roomId, { reliable: true });
+            setupConnection(outgoing);
+          });
+
+          guestPeer.on("error", () => {
+            statusEl.textContent = "تعذر الاتصال بالغرفة، حاول مرة أخرى";
+          });
+        } else {
+          statusEl.textContent = "حدث خطأ في الاتصال، تأكد من الإنترنت";
+        }
+      });
+    }
+
+    function buildRoomUrl(roomName) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("room", roomName);
+      return url.toString();
+    }
+
+    copyLinkBtn.addEventListener("click", async () => {
+      const roomName = roomInput.value.trim();
+      if (!roomName) return;
+
+      const inviteUrl = buildRoomUrl(roomName);
+      try {
+        await navigator.clipboard.writeText(inviteUrl);
+        statusEl.textContent = "تم نسخ رابط الغرفة! أرسله للشخص الآخر";
+      } catch {
+        window.prompt("انسخ رابط الغرفة:", inviteUrl);
+      }
+    });
+
+    restartBtn.addEventListener("click", () => {
+      if (!isConnected) return;
+      gameState = {
+        board: emptyBoard(),
+        turn: "X",
+        winner: null,
+        winCells: []
+      };
+      syncAndRender();
     });
 
     joinBtn.addEventListener("click", joinRoom);
+
+    renderBoard();
+
+    const params = new URLSearchParams(window.location.search);
+    const roomFromUrl = params.get("room");
+    if (roomFromUrl) {
+      roomInput.value = roomFromUrl;
+      joinRoom();
+    }
   </script>
 </body>
 </html>
