@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>إكس أو أونلاين - 60 مربعًا (الفوز بـ 4)</title>
+  <style>
+    :root {
+      --bg: #22252a;
+      --panel: #2f343c;
+      --cell: #343434;
+      --cell-hover: #414650;
+      --win-bg: #646464;
+      --blue: #4584b6;
+      --yellow: #ffde57;
+      --text: #ffffff;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      gap: 10px;
+    }
+
+    .top-bar {
+      width: 100%;
+      max-width: 680px;
+      background: var(--panel);
+      padding: 10px 14px;
+      border-radius: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .room-box {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    input, button {
+      font-family: inherit;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 14px;
+    }
+
+    input {
+      background: #1b1e22;
+      color: var(--text);
+      width: 130px;
+      outline: 1px solid #4c525e;
+    }
+
+    button {
+      background: var(--blue);
+      color: var(--text);
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button:hover {
+      filter: brightness(1.08);
+    }
+
+    .restart-btn {
+      background: #555b66;
+    }
+
+    .status {
+      font-size: 18px;
+      font-weight: bold;
+      text-align: center;
+      min-height: 28px;
+    }
+
+    .board-wrapper {
+      width: 100%;
+      max-width: 680px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+
+    .board {
+      display: grid;
+      grid-template-columns: repeat(10, minmax(30px, 1fr));
+      gap: 4px;
+      min-width: 330px;
+      background: var(--panel);
+      padding: 8px;
+      border-radius: 12px;
+    }
+
+    .cell {
+      aspect-ratio: 1 / 1;
+      background: var(--cell);
+      color: var(--blue);
+      font-size: clamp(16px, 3.2vw, 28px);
+      font-weight: bold;
+      font-family: Consolas, monospace;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .cell.o-mark {
+      color: #ff8c69;
+    }
+
+    .cell.win {
+      background: var(--win-bg);
+      color: var(--yellow);
+    }
+
+    .role-badge {
+      font-size: 13px;
+      background: #1b1e22;
+      padding: 6px 10px;
+      border-radius: 6px;
+      color: #d0d7de;
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <div class="room-box">
+      <input id="roomInput" type="text" value="room-60" placeholder="اسم الغرفة" />
+      <button id="joinBtn">دخول الغرفة</button>
+      <span id="roleBadge" class="role-badge">دورك: X</span>
+    </div>
+    <button id="restartBtn" class="restart-btn">إعادة اللعب</button>
+  </div>
+
+  <div id="status" class="status">أدخل اسم غرفة واضغط دخول الغرفة</div>
+
+  <div class="board-wrapper">
+    <div id="board" class="board"></div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import {
+      getDatabase, ref, set, get, onValue, child
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    // استبدل هذه القيم ببيانات مشروعك من Firebase Console
+    const firebaseConfig = {
+      apiKey: "YOUR_API_KEY",
+      authDomain: "YOUR_PROJECT.firebaseapp.com",
+      databaseURL: "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
+      projectId: "YOUR_PROJECT",
+      storageBucket: "YOUR_PROJECT.appspot.com",
+      messagingSenderId: "YOUR_SENDER_ID",
+      appId: "YOUR_APP_ID"
+    };
+
+    const ROWS = 6;
+    const COLS = 10;
+    const WIN_COUNT = 4;
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    const boardEl = document.getElementById("board");
+    const statusEl = document.getElementById("status");
+    const roomInput = document.getElementById("roomInput");
+    const joinBtn = document.getElementById("joinBtn");
+    const restartBtn = document.getElementById("restartBtn");
+    const roleBadge = document.getElementById("roleBadge");
+
+    let myRole = "X";
+    let currentRoom = "";
+    let unsubscribeRoom = null;
+    let latestState = null;
+
+    function emptyBoard() {
+      return Array.from({ length: ROWS }, () => Array(COLS).fill(""));
+    }
+
+    function checkWin(grid) {
+      const directions = [[0, 1], [1, 0], [1, 1], [-1, 1]];
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const player = grid[r][c];
+          if (!player) continue;
+          for (const [dr, dc] of directions) {
+            const endR = r + dr * (WIN_COUNT - 1);
+            const endC = c + dc * (WIN_COUNT - 1);
+            if (endR >= 0 && endR < ROWS && endC >= 0 && endC < COLS) {
+              const cells = [];
+              for (let i = 0; i < WIN_COUNT; i++) {
+                cells.push([r + dr * i, c + dc * i]);
+              }
+              if (cells.every(([rr, cc]) => grid[rr][cc] === player)) {
+                return { winner: player, winCells: cells };
+              }
+            }
+          }
+        }
+      }
+      const isFull = grid.every(row => row.every(cell => cell !== ""));
+      if (isFull) return { winner: "TIE", winCells: [] };
+      return null;
+    }
+
+    function renderBoard(state) {
+      latestState = state;
+      boardEl.innerHTML = "";
+      const winSet = new Set((state.winCells || []).map(([r, c]) => `${r}-${c}`));
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const val = state.board[r][c];
+          const btn = document.createElement("div");
+          btn.className = "cell";
+          if (val === "O") btn.classList.add("o-mark");
+          if (winSet.has(`${r}-${c}`)) btn.classList.add("win");
+          btn.textContent = val;
+
+          btn.addEventListener("click", () => handleMove(r, c));
+          boardEl.appendChild(btn);
+        }
+      }
+
+      if (state.winner === "TIE") {
+        statusEl.textContent = "تعادل! امتلأت المربعات الـ 60";
+        statusEl.style.color = "#ffde57";
+      } else if (state.winner) {
+        statusEl.textContent = `${state.winner} هو الفائز!`;
+        statusEl.style.color = "#ffde57";
+      } else {
+        const turnText = state.turn === myRole ? "دورك الآن" : `بانتظار اللاعب ${state.turn}`;
+        statusEl.textContent = `الدور الحالي: ${state.turn} (${turnText})`;
+        statusEl.style.color = "#ffffff";
+      }
+    }
+
+    async function handleMove(r, c) {
+      if (!currentRoom || !latestState) return;
+      if (latestState.winner) return;
+      if (latestState.turn !== myRole) return;
+      if (latestState.board[r][c] !== "") return;
+
+      const nextBoard = latestState.board.map(row => [...row]);
+      nextBoard[r][c] = myRole;
+
+      const result = checkWin(nextBoard);
+      const nextTurn = myRole === "X" ? "O" : "X";
+
+      await set(ref(db, `rooms/${currentRoom}`), {
+        board: nextBoard,
+        turn: nextTurn,
+        winner: result ? result.winner : null,
+        winCells: result ? result.winCells : [],
+        players: latestState.players || { X: true, O: false }
+      });
+    }
+
+    async function joinRoom() {
+      const roomName = roomInput.value.trim();
+      if (!roomName) return;
+      currentRoom = roomName;
+
+      const roomRef = ref(db, `rooms/${roomName}`);
+      const snap = await get(roomRef);
+
+      if (!snap.exists()) {
+        myRole = "X";
+        const initial = {
+          board: emptyBoard(),
+          turn: "X",
+          winner: null,
+          winCells: [],
+          players: { X: true, O: false }
+        };
+        await set(roomRef, initial);
+      } else {
+        const data = snap.val();
+        if (!data.players || !data.players.O) {
+          myRole = "O";
+          await set(child(roomRef, "players/O"), true);
+        } else {
+          myRole = "X";
+        }
+      }
+
+      roleBadge.textContent = `دورك: ${myRole}`;
+
+      if (unsubscribeRoom) unsubscribeRoom();
+      unsubscribeRoom = onValue(roomRef, (snapshot) => {
+        if (snapshot.exists()) {
+          const val = snapshot.val();
+          val.board = val.board || emptyBoard();
+          renderBoard(val);
+        }
+      });
+    }
+
+    restartBtn.addEventListener("click", async () => {
+      if (!currentRoom) return;
+      await set(ref(db, `rooms/${currentRoom}`), {
+        board: emptyBoard(),
+        turn: "X",
+        winner: null,
+        winCells: [],
+        players: (latestState && latestState.players) || { X: true, O: true }
+      });
+    });
+
+    joinBtn.addEventListener("click", joinRoom);
+  </script>
+</body>
+</html>
