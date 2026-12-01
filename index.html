@@ -173,6 +173,23 @@
     const COLS = 10;
     const WIN_COUNT = 4;
 
+    const PEER_OPTIONS = {
+      config: {
+        iceServers: [
+          { urls: "stun:stun.l.google.com:19302" },
+          { urls: "stun:stun1.l.google.com:19302" },
+          { urls: "stun:stun2.l.google.com:19302" }
+          // إذا فشل الاتصال بين شبكات NAT صارمة (مثل بعض شبكات الجوال/الشركات)،
+          // أضف خادم TURN هنا بالشكل التالي:
+          // {
+          //   urls: "turn:YOUR_TURN_SERVER:3478",
+          //   username: "YOUR_USERNAME",
+          //   credential: "YOUR_PASSWORD"
+          // }
+        ]
+      }
+    };
+
     const boardEl = document.getElementById("board");
     const statusEl = document.getElementById("status");
     const roomInput = document.getElementById("roomInput");
@@ -199,7 +216,13 @@
     }
 
     function sanitizeRoomId(name) {
-      return "xo60-" + name.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-");
+      const cleaned = name.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-");
+      return "xo60-" + (cleaned || "default");
+    }
+
+    function setStatus(text, color = "#ffffff") {
+      statusEl.textContent = text;
+      statusEl.style.color = color;
     }
 
     function checkWin(grid) {
@@ -246,20 +269,16 @@
       }
 
       if (!isConnected) {
-        statusEl.style.color = "#ffffff";
         return;
       }
 
       if (gameState.winner === "TIE") {
-        statusEl.textContent = "تعادل! امتلأت المربعات الـ 60";
-        statusEl.style.color = "#ffde57";
+        setStatus("تعادل! امتلأت المربعات الـ 60", "#ffde57");
       } else if (gameState.winner) {
-        statusEl.textContent = `${gameState.winner} هو الفائز!`;
-        statusEl.style.color = "#ffde57";
+        setStatus(`${gameState.winner} هو الفائز!`, "#ffde57");
       } else {
         const turnText = gameState.turn === myRole ? "دورك الآن" : `بانتظار اللاعب ${gameState.turn}`;
-        statusEl.textContent = `الدور الحالي: ${gameState.turn} (${turnText})`;
-        statusEl.style.color = "#ffffff";
+        setStatus(`الدور الحالي: ${gameState.turn} (${turnText})`, "#ffffff");
       }
     }
 
@@ -317,19 +336,23 @@
 
       conn.on("close", () => {
         isConnected = false;
-        statusEl.textContent = "انقطع الاتصال مع اللاعب الآخر";
-        statusEl.style.color = "#ff8c69";
+        setStatus("انقطع الاتصال مع اللاعب الآخر", "#ff8c69");
+      });
+
+      conn.on("error", () => {
+        isConnected = false;
+        setStatus("تعذر نقل البيانات بين الجهازين بسبب قيود الشبكة", "#ff8c69");
       });
     }
 
     function cleanupPeer() {
       isConnected = false;
       if (conn) {
-        conn.close();
+        try { conn.close(); } catch {}
         conn = null;
       }
       if (peer) {
-        peer.destroy();
+        try { peer.destroy(); } catch {}
         peer = null;
       }
     }
@@ -350,30 +373,41 @@
       };
       renderBoard();
 
-      // نحاول أولاً إنشاء الغرفة كـ X؛ وإذا كانت الغرفة مستخدمة نلتحق كـ O
       myRole = "X";
       roleBadge.textContent = "دورك: X";
-      statusEl.textContent = "جاري إنشاء الغرفة وانتظار اللاعب الآخر...";
+      setStatus("جاري إنشاء الغرفة وانتظار اللاعب الآخر...");
 
-      const hostPeer = new Peer(roomId);
+      const hostPeer = new Peer(roomId, PEER_OPTIONS);
       peer = hostPeer;
 
       hostPeer.on("open", () => {
-        statusEl.textContent = "الغرفة جاهزة! انسخ الرابط وأرسله للاعب الآخر";
+        if (!isConnected) {
+          setStatus("الغرفة جاهزة! انسخ الرابط وأرسله للاعب الآخر");
+        }
       });
 
       hostPeer.on("connection", (incomingConn) => {
+        if (conn && conn.open) {
+          incomingConn.close();
+          return;
+        }
         setupConnection(incomingConn);
+      });
+
+      hostPeer.on("disconnected", () => {
+        if (!isConnected) {
+          setStatus("انقطع الاتصال بخادم الغرف، أعد المحاولة", "#ff8c69");
+        }
       });
 
       hostPeer.on("error", (err) => {
         if (err && err.type === "unavailable-id") {
-          hostPeer.destroy();
+          try { hostPeer.destroy(); } catch {}
           myRole = "O";
           roleBadge.textContent = "دورك: O";
-          statusEl.textContent = "جاري الاتصال بالغرفة...";
+          setStatus("جاري الاتصال بالغرفة...");
 
-          const guestPeer = new Peer();
+          const guestPeer = new Peer(PEER_OPTIONS);
           peer = guestPeer;
 
           guestPeer.on("open", () => {
@@ -382,10 +416,10 @@
           });
 
           guestPeer.on("error", () => {
-            statusEl.textContent = "تعذر الاتصال بالغرفة، حاول مرة أخرى";
+            setStatus("تعذر الاتصال بالغرفة، تأكد من وجود مضيف نشط أو أضف TURN", "#ff8c69");
           });
         } else {
-          statusEl.textContent = "حدث خطأ في الاتصال، تأكد من الإنترنت";
+          setStatus(`حدث خطأ في الاتصال (${err?.type || "network"})`, "#ff8c69");
         }
       });
     }
@@ -403,7 +437,7 @@
       const inviteUrl = buildRoomUrl(roomName);
       try {
         await navigator.clipboard.writeText(inviteUrl);
-        statusEl.textContent = "تم نسخ رابط الغرفة! أرسله للشخص الآخر";
+        setStatus("تم نسخ رابط الغرفة! أرسله للشخص الآخر", "#4caf50");
       } catch {
         window.prompt("انسخ رابط الغرفة:", inviteUrl);
       }
