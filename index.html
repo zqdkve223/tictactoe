@@ -356,3 +356,384 @@
     })();
 
     /* ========= الخلفية المتحركة: Yasmeen + Jameel + قلوب ========= */
+    (function initCuteBackground() {
+      const container = document.getElementById("ambient-bg");
+      const items = [
+        { text: "Yasmeen", kind: "name" },
+        { text: "Jameel", kind: "name" },
+        { text: "♥", kind: "heart" },
+        { text: "♡", kind: "heart" },
+        { text: "❤", kind: "heart" },
+        { text: "💗", kind: "heart" }
+      ];
+
+      function spawnItem() {
+        const chosen = items[Math.floor(Math.random() * items.length)];
+        const el = document.createElement("span");
+        el.textContent = chosen.text;
+        el.className = "floating-item " + (chosen.kind === "name" ? "floating-name" : "floating-heart");
+
+        const leftPercent = Math.random() * 92;
+        const duration = 8 + Math.random() * 7;
+        const driftX = (Math.random() * 90 - 45).toFixed(0) + "px";
+        const rotStart = (Math.random() * 20 - 10).toFixed(0) + "deg";
+        const rotEnd = (Math.random() * 28 - 14).toFixed(0) + "deg";
+        const fontSize = chosen.kind === "name"
+          ? (15 + Math.random() * 9).toFixed(0) + "px"
+          : (16 + Math.random() * 12).toFixed(0) + "px";
+
+        el.style.left = leftPercent + "%";
+        el.style.fontSize = fontSize;
+        el.style.animationDuration = duration + "s";
+        el.style.setProperty("--drift-x", driftX);
+        el.style.setProperty("--rot-start", rotStart);
+        el.style.setProperty("--rot-end", rotEnd);
+
+        container.appendChild(el);
+        setTimeout(() => el.remove(), duration * 1000 + 200);
+      }
+
+      for (let i = 0; i < 16; i++) {
+        spawnItem();
+      }
+      setInterval(spawnItem, 650);
+    })();
+
+    /* ========= منطق اللعبة والأونلاين ========= */
+    const ROWS = 6;
+    const COLS = 10;
+    const WIN_COUNT = 4;
+
+    const PEER_OPTIONS = {
+      config: {
+        iceServers: [
+          { urls: "stun:stun.l.google.com:19302" },
+          { urls: "stun:stun1.l.google.com:19302" },
+          { urls: "stun:stun2.l.google.com:19302" }
+        ]
+      }
+    };
+
+    const boardEl = document.getElementById("board");
+    const statusEl = document.getElementById("status");
+    const roomInput = document.getElementById("roomInput");
+    const joinBtn = document.getElementById("joinBtn");
+    const copyLinkBtn = document.getElementById("copyLinkBtn");
+    const restartBtn = document.getElementById("restartBtn");
+    const roleBadge = document.getElementById("roleBadge");
+
+    let peer = null;
+    let conn = null;
+    let isHost = false;
+    let myRole = "X";
+    let isConnected = false;
+    let currentRoom = "";
+    let lastAnnouncedWinner = null;
+
+    function emptyBoard() {
+      return Array.from({ length: ROWS }, () => Array(COLS).fill(""));
+    }
+
+    let gameState = {
+      board: emptyBoard(),
+      turn: "X",
+      winner: null,
+      winCells: [],
+      hostRole: "X",
+      guestRole: "O"
+    };
+
+    function applyMyRoleFromState() {
+      myRole = isHost ? gameState.hostRole : gameState.guestRole;
+      roleBadge.textContent = `دورك: ${myRole}`;
+    }
+
+    function createRandomizedRolesState() {
+      const hostRole = Math.random() < 0.5 ? "X" : "O";
+      const guestRole = hostRole === "X" ? "O" : "X";
+      const starterTurn = Math.random() < 0.5 ? "X" : "O";
+
+      return {
+        board: emptyBoard(),
+        turn: starterTurn,
+        winner: null,
+        winCells: [],
+        hostRole,
+        guestRole
+      };
+    }
+
+    function checkWin(grid) {
+      const directions = [[0, 1], [1, 0], [1, 1], [-1, 1]];
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const player = grid[r][c];
+          if (!player) continue;
+          for (const [dr, dc] of directions) {
+            const endR = r + dr * (WIN_COUNT - 1);
+            const endC = c + dc * (WIN_COUNT - 1);
+            if (endR >= 0 && endR < ROWS && endC >= 0 && endC < COLS) {
+              const cells = [];
+              for (let i = 0; i < WIN_COUNT; i++) {
+                cells.push([r + dr * i, c + dc * i]);
+              }
+              if (cells.every(([rr, cc]) => grid[rr][cc] === player)) {
+                return { winner: player, winCells: cells };
+              }
+            }
+          }
+        }
+      }
+      const isFull = grid.every(row => row.every(cell => cell !== ""));
+      if (isFull) return { winner: "TIE", winCells: [] };
+      return null;
+    }
+
+    function sanitizeRoomId(name) {
+      const cleaned = name.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-");
+      return "xo60-" + (cleaned || "default");
+    }
+
+    function setStatus(text, color = "#ffffff") {
+      statusEl.textContent = text;
+      statusEl.style.color = color;
+    }
+
+    function triggerOutcomeSoundIfNeeded() {
+      if (!gameState.winner) {
+        lastAnnouncedWinner = null;
+        return;
+      }
+      if (lastAnnouncedWinner === gameState.winner) return;
+      lastAnnouncedWinner = gameState.winner;
+
+      if (gameState.winner === "TIE") {
+        goofySound.sillyTie();
+      } else {
+        goofySound.sillyWin();
+      }
+    }
+
+    function renderBoard() {
+      applyMyRoleFromState();
+      boardEl.innerHTML = "";
+      const winSet = new Set((gameState.winCells || []).map(([r, c]) => `${r}-${c}`));
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const val = gameState.board[r][c];
+          const btn = document.createElement("div");
+          btn.className = "cell";
+          if (val === "O") btn.classList.add("o-mark");
+          if (winSet.has(`${r}-${c}`)) btn.classList.add("win");
+          btn.textContent = val;
+          btn.addEventListener("click", () => handleMove(r, c));
+          boardEl.appendChild(btn);
+        }
+      }
+
+      if (!isConnected) {
+        return;
+      }
+
+      if (gameState.winner === "TIE") {
+        setStatus("Tie! تعادل", "#fff9c4");
+      } else if (gameState.winner) {
+        setStatus(`${gameState.winner} is the winner!`, "#fff9c4");
+      } else {
+        const turnText = gameState.turn === myRole ? "دورك الآن" : `بانتظار ${gameState.turn}`;
+        setStatus(`${gameState.turn}'s turn (${turnText})`, "#ffffff");
+      }
+
+      triggerOutcomeSoundIfNeeded();
+    }
+
+    function syncAndRender(soundType = null) {
+      renderBoard();
+      if (soundType === "move") goofySound.popMove();
+      if (soundType === "restart") goofySound.boingShuffle();
+
+      if (conn && conn.open) {
+        conn.send({ type: "STATE", state: gameState, sound: soundType });
+      }
+    }
+
+    function handleMove(r, c) {
+      if (!isConnected) return;
+      if (gameState.winner) return;
+      if (gameState.turn !== myRole) return;
+      if (gameState.board[r][c] !== "") return;
+
+      const nextBoard = gameState.board.map(row => [...row]);
+      nextBoard[r][c] = myRole;
+
+      const result = checkWin(nextBoard);
+      gameState = {
+        ...gameState,
+        board: nextBoard,
+        turn: myRole === "X" ? "O" : "X",
+        winner: result ? result.winner : null,
+        winCells: result ? result.winCells : []
+      };
+
+      syncAndRender("move");
+    }
+
+    function setupConnection(activeConn) {
+      conn = activeConn;
+
+      conn.on("open", () => {
+        isConnected = true;
+        if (isHost) {
+          lastAnnouncedWinner = null;
+          gameState = createRandomizedRolesState();
+          syncAndRender("restart");
+        } else {
+          renderBoard();
+        }
+      });
+
+      conn.on("data", (msg) => {
+        if (msg && msg.type === "STATE" && msg.state) {
+          gameState = msg.state;
+          if (!gameState.winner) {
+            lastAnnouncedWinner = null;
+          }
+          renderBoard();
+          if (msg.sound === "move") goofySound.popMove();
+          if (msg.sound === "restart") goofySound.boingShuffle();
+        }
+      });
+
+      conn.on("close", () => {
+        isConnected = false;
+        setStatus("انقطع الاتصال مع اللاعب الآخر", "#fff9c4");
+      });
+
+      conn.on("error", () => {
+        isConnected = false;
+        setStatus("تعذر نقل البيانات بين الجهازين", "#fff9c4");
+      });
+    }
+
+    function cleanupPeer() {
+      isConnected = false;
+      lastAnnouncedWinner = null;
+      if (conn) {
+        try { conn.close(); } catch {}
+        conn = null;
+      }
+      if (peer) {
+        try { peer.destroy(); } catch {}
+        peer = null;
+      }
+    }
+
+    function joinRoom() {
+      const rawName = roomInput.value.trim();
+      if (!rawName) return;
+
+      cleanupPeer();
+      currentRoom = rawName;
+      const roomId = sanitizeRoomId(rawName);
+
+      gameState = {
+        board: emptyBoard(),
+        turn: "X",
+        winner: null,
+        winCells: [],
+        hostRole: "X",
+        guestRole: "O"
+      };
+      isHost = true;
+      renderBoard();
+
+      setStatus("جاري إنشاء الغرفة وانتظار اللاعب الآخر...");
+
+      const hostPeer = new Peer(roomId, PEER_OPTIONS);
+      peer = hostPeer;
+
+      hostPeer.on("open", () => {
+        if (!isConnected) {
+          setStatus("الغرفة جاهزة! انسخ الرابط وأرسله للاعب الآخر");
+        }
+      });
+
+      hostPeer.on("connection", (incomingConn) => {
+        if (conn && conn.open) {
+          incomingConn.close();
+          return;
+        }
+        setupConnection(incomingConn);
+      });
+
+      hostPeer.on("disconnected", () => {
+        if (!isConnected) {
+          setStatus("انقطع الاتصال بخادم الغرف، أعد المحاولة", "#fff9c4");
+        }
+      });
+
+      hostPeer.on("error", (err) => {
+        if (err && err.type === "unavailable-id") {
+          try { hostPeer.destroy(); } catch {}
+          isHost = false;
+          myRole = "O";
+          roleBadge.textContent = "دورك: O";
+          setStatus("جاري الاتصال بالغرفة...");
+
+          const guestPeer = new Peer(PEER_OPTIONS);
+          peer = guestPeer;
+
+          guestPeer.on("open", () => {
+            const outgoing = guestPeer.connect(roomId, { reliable: true });
+            setupConnection(outgoing);
+          });
+
+          guestPeer.on("error", () => {
+            setStatus("تعذر الاتصال بالغرفة، حاول مرة أخرى", "#fff9c4");
+          });
+        } else {
+          setStatus(`حدث خطأ في الاتصال (${err?.type || "network"})`, "#fff9c4");
+        }
+      });
+    }
+
+    function buildRoomUrl(roomName) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("room", roomName);
+      return url.toString();
+    }
+
+    copyLinkBtn.addEventListener("click", async () => {
+      const roomName = roomInput.value.trim();
+      if (!roomName) return;
+
+      const inviteUrl = buildRoomUrl(roomName);
+      try {
+        await navigator.clipboard.writeText(inviteUrl);
+        setStatus("تم نسخ رابط الغرفة! أرسله للشخص الآخر", "#fff9c4");
+      } catch {
+        window.prompt("انسخ رابط الغرفة:", inviteUrl);
+      }
+    });
+
+    restartBtn.addEventListener("click", () => {
+      if (!isConnected) return;
+      lastAnnouncedWinner = null;
+      gameState = createRandomizedRolesState();
+      syncAndRender("restart");
+    });
+
+    joinBtn.addEventListener("click", joinRoom);
+
+    renderBoard();
+
+    const params = new URLSearchParams(window.location.search);
+    const roomFromUrl = params.get("room");
+    if (roomFromUrl) {
+      roomInput.value = roomFromUrl;
+      joinRoom();
+    }
+  </script>
+</body>
+</html>
