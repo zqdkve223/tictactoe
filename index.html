@@ -3,17 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>إكس أو أونلاين - 60 مربعًا (الفوز بـ 4)</title>
+  <title>إكس أو أونلاين - Yasmeen & Jameel</title>
   <style>
     :root {
-      --bg: #22252a;
-      --panel: #2f343c;
-      --cell: #343434;
-      --cell-hover: #414650;
-      --win-bg: #646464;
-      --blue: #4584b6;
-      --yellow: #ffde57;
-      --text: #ffffff;
+      --bg-pink-1: #ffeef4;
+      --bg-pink-2: #ffd6e6;
+      --frame-pink: #ff8fb8;
+      --cell-white: #fffafc;
+      --cell-hover: #ffe6f0;
+      --win-bg: #ff69a3;
+      --win-text: #fff9c4;
+      --x-color: #d63384;
+      --o-color: #ff6b9d;
+      --text-dark: #6b2748;
+      --text-white: #ffffff;
     }
 
     * {
@@ -25,31 +28,92 @@
     body {
       margin: 0;
       min-height: 100vh;
-      background: var(--bg);
-      color: var(--text);
-      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      background: linear-gradient(160deg, var(--bg-pink-1), var(--bg-pink-2));
+      color: var(--text-dark);
+      font-family: Consolas, "Segoe UI", Tahoma, sans-serif;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       padding: 12px;
-      gap: 10px;
+      overflow: hidden;
+      position: relative;
     }
 
-    .top-bar {
+    /* طبقة الخلفية المتحركة (Yasmeen + Jameel + قلوب) */
+    #ambient-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+    }
+
+    .floating-item {
+      position: absolute;
+      top: 105vh;
+      font-weight: bold;
+      white-space: nowrap;
+      will-change: transform, opacity;
+      animation: floatUp linear forwards;
+      text-shadow: 0 2px 8px rgba(255, 255, 255, 0.85);
+    }
+
+    .floating-name {
+      color: rgba(214, 51, 132, 0.34);
+      font-family: "Trebuchet MS", "Segoe UI", cursive, sans-serif;
+      letter-spacing: 0.5px;
+    }
+
+    .floating-heart {
+      color: rgba(255, 77, 136, 0.42);
+    }
+
+    @keyframes floatUp {
+      0% {
+        transform: translate3d(0, 0, 0) rotate(var(--rot-start, 0deg));
+        opacity: 0;
+      }
+      12% {
+        opacity: 0.95;
+      }
+      88% {
+        opacity: 0.95;
+      }
+      100% {
+        transform: translate3d(var(--drift-x, 24px), -118vh, 0) rotate(var(--rot-end, 12deg));
+        opacity: 0;
+      }
+    }
+
+    /* إطار اللعبة المستوحى من Tkinter Frame */
+    .tk-container {
+      position: relative;
+      z-index: 1;
       width: 100%;
-      max-width: 680px;
-      background: var(--panel);
-      padding: 10px 14px;
+      max-width: 660px;
+      background: var(--frame-pink);
+      border: 3px solid #ffffff;
+      border-radius: 14px;
+      padding: 8px;
+      box-shadow: 0 12px 30px rgba(214, 51, 132, 0.22);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .room-bar {
+      background: rgba(255, 255, 255, 0.92);
       border-radius: 10px;
+      padding: 7px 10px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 6px;
     }
 
-    .room-box {
+    .room-controls {
       display: flex;
       align-items: center;
       gap: 6px;
@@ -57,118 +121,203 @@
     }
 
     input, button {
-      font-family: inherit;
+      font-family: Consolas, "Segoe UI", Tahoma, sans-serif;
       border: none;
-      border-radius: 6px;
-      padding: 8px 12px;
-      font-size: 14px;
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-size: 13px;
+      font-weight: bold;
     }
 
     input {
-      background: #1b1e22;
-      color: var(--text);
-      width: 130px;
-      outline: 1px solid #4c525e;
+      background: #fff0f6;
+      color: var(--text-dark);
+      width: 125px;
+      border: 1.5px solid #ffb3cf;
+      outline: none;
     }
 
-    button {
-      background: var(--blue);
-      color: var(--text);
-      font-weight: bold;
+    input:focus {
+      border-color: #e85d95;
+    }
+
+    .btn-join {
+      background: #ec699d;
+      color: var(--text-white);
       cursor: pointer;
     }
 
-    button:hover {
-      filter: brightness(1.08);
+    .btn-copy {
+      background: #f48fb1;
+      color: #ffffff;
+      cursor: pointer;
     }
 
-    .copy-btn {
-      background: #2e7d5b;
+    .btn-join:hover, .btn-copy:hover {
+      filter: brightness(1.06);
     }
 
-    .restart-btn {
-      background: #555b66;
-    }
-
-    .status {
-      font-size: 18px;
+    .role-badge {
+      background: #ffe3ee;
+      color: #b52b6d;
+      border: 1px solid #ffbdd6;
+      padding: 5px 9px;
+      border-radius: 7px;
+      font-size: 12px;
       font-weight: bold;
+    }
+
+    /* شريط الحالة بنفس أسلوب Label في بايثون */
+    .status-label {
+      background: var(--frame-pink);
+      color: var(--text-white);
       text-align: center;
-      min-height: 28px;
+      font-size: clamp(15px, 3vw, 20px);
+      font-weight: bold;
+      padding: 4px 8px;
+      min-height: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-shadow: 0 1px 3px rgba(160, 30, 85, 0.35);
     }
 
-    .board-wrapper {
+    .board-scroll {
       width: 100%;
-      max-width: 680px;
       overflow-x: auto;
-      padding-bottom: 4px;
     }
 
+    /* شبكة 6 صفوف × 10 أعمدة بنفس الفواصل الضيقة في Tkinter */
     .board {
       display: grid;
       grid-template-columns: repeat(10, minmax(30px, 1fr));
-      gap: 4px;
-      min-width: 330px;
-      background: var(--panel);
-      padding: 8px;
-      border-radius: 12px;
+      gap: 2px;
+      min-width: 320px;
+      background: var(--frame-pink);
     }
 
     .cell {
       aspect-ratio: 1 / 1;
-      background: var(--cell);
-      color: var(--blue);
-      font-size: clamp(16px, 3.2vw, 28px);
-      font-weight: bold;
+      background: var(--cell-white);
+      color: var(--x-color);
       font-family: Consolas, monospace;
+      font-size: clamp(16px, 3.3vw, 25px);
+      font-weight: bold;
       display: flex;
       align-items: center;
       justify-content: center;
-      border-radius: 6px;
+      border-radius: 5px;
       cursor: pointer;
+      box-shadow: inset 0 -2px 0 rgba(255, 143, 184, 0.28);
+      transition: background 0.12s ease, transform 0.08s ease;
     }
 
     .cell:hover {
       background: var(--cell-hover);
     }
 
+    .cell:active {
+      transform: scale(0.95);
+    }
+
     .cell.o-mark {
-      color: #ff8c69;
+      color: var(--o-color);
     }
 
     .cell.win {
       background: var(--win-bg);
-      color: var(--yellow);
+      color: var(--win-text);
+      box-shadow: 0 0 10px rgba(255, 105, 163, 0.65);
     }
 
-    .role-badge {
-      font-size: 13px;
-      background: #1b1e22;
-      padding: 6px 10px;
-      border-radius: 6px;
-      color: #d0d7de;
+    /* زر restart بنفس أسلوب زر بايثون في الأسفل */
+    .restart-btn {
+      width: 100%;
+      background: #ff77a9;
+      color: var(--text-white);
+      border: 2px solid #ffffff;
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: clamp(15px, 3vw, 19px);
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    .restart-btn:hover {
+      background: #ff5e99;
     }
   </style>
 </head>
 <body>
-  <div class="top-bar">
-    <div class="room-box">
-      <input id="roomInput" type="text" value="xo-60-room1" placeholder="اسم الغرفة" />
-      <button id="joinBtn" type="button">دخول الغرفة</button>
-      <button id="copyLinkBtn" type="button" class="copy-btn">نسخ الرابط</button>
+  <div id="ambient-bg" aria-hidden="true"></div>
+
+  <div class="tk-container">
+    <div class="room-bar">
+      <div class="room-controls">
+        <input id="roomInput" type="text" value="xo-60-room1" placeholder="اسم الغرفة" />
+        <button id="joinBtn" type="button" class="btn-join">دخول الغرفة</button>
+        <button id="copyLinkBtn" type="button" class="btn-copy">نسخ الرابط</button>
+      </div>
       <span id="roleBadge" class="role-badge">دورك: X</span>
     </div>
-    <button id="restartBtn" type="button" class="restart-btn">إعادة اللعب</button>
-  </div>
 
-  <div id="status" class="status">أدخل اسم غرفة واضغط دخول الغرفة</div>
+    <div id="status" class="status-label">أدخل اسم غرفة واضغط دخول الغرفة</div>
 
-  <div class="board-wrapper">
-    <div id="board" class="board"></div>
+    <div class="board-scroll">
+      <div id="board" class="board"></div>
+    </div>
+
+    <button id="restartBtn" type="button" class="restart-btn">restart</button>
   </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script>
+    /* ========= الخلفية المتحركة: Yasmeen + Jameel + قلوب ========= */
+    (function initCuteBackground() {
+      const container = document.getElementById("ambient-bg");
+      const items = [
+        { text: "Yasmeen", kind: "name" },
+        { text: "Jameel", kind: "name" },
+        { text: "♥", kind: "heart" },
+        { text: "♡", kind: "heart" },
+        { text: "❤", kind: "heart" },
+        { text: "💗", kind: "heart" }
+      ];
+
+      function spawnItem() {
+        const chosen = items[Math.floor(Math.random() * items.length)];
+        const el = document.createElement("span");
+        el.textContent = chosen.text;
+        el.className = "floating-item " + (chosen.kind === "name" ? "floating-name" : "floating-heart");
+
+        const leftPercent = Math.random() * 92;
+        const duration = 8 + Math.random() * 7; // بين 8 و 15 ثانية
+        const driftX = (Math.random() * 90 - 45).toFixed(0) + "px";
+        const rotStart = (Math.random() * 20 - 10).toFixed(0) + "deg";
+        const rotEnd = (Math.random() * 28 - 14).toFixed(0) + "deg";
+        const fontSize = chosen.kind === "name"
+          ? (15 + Math.random() * 9).toFixed(0) + "px"
+          : (16 + Math.random() * 12).toFixed(0) + "px";
+
+        el.style.left = leftPercent + "%";
+        el.style.fontSize = fontSize;
+        el.style.animationDuration = duration + "s";
+        el.style.setProperty("--drift-x", driftX);
+        el.style.setProperty("--rot-start", rotStart);
+        el.style.setProperty("--rot-end", rotEnd);
+
+        container.appendChild(el);
+        setTimeout(() => el.remove(), duration * 1000 + 200);
+      }
+
+      // توزيع أولي مباشر عند فتح الصفحة حتى تبدو الخلفية مليئة ومتحركة فوراً
+      for (let i = 0; i < 16; i++) {
+        spawnItem();
+      }
+      setInterval(spawnItem, 650);
+    })();
+
+    /* ========= منطق اللعبة والأونلاين ========= */
     const ROWS = 6;
     const COLS = 10;
     const WIN_COUNT = 4;
@@ -179,13 +328,6 @@
           { urls: "stun:stun.l.google.com:19302" },
           { urls: "stun:stun1.l.google.com:19302" },
           { urls: "stun:stun2.l.google.com:19302" }
-          // إذا فشل الاتصال بين شبكات NAT صارمة (مثل بعض شبكات الجوال/الشركات)،
-          // أضف خادم TURN هنا بالشكل التالي:
-          // {
-          //   urls: "turn:YOUR_TURN_SERVER:3478",
-          //   username: "YOUR_USERNAME",
-          //   credential: "YOUR_PASSWORD"
-          // }
         ]
       }
     };
@@ -273,12 +415,12 @@
       }
 
       if (gameState.winner === "TIE") {
-        setStatus("تعادل! امتلأت المربعات الـ 60", "#ffde57");
+        setStatus("Tie! تعادل", "#fff9c4");
       } else if (gameState.winner) {
-        setStatus(`${gameState.winner} هو الفائز!`, "#ffde57");
+        setStatus(`${gameState.winner} is the winner!`, "#fff9c4");
       } else {
-        const turnText = gameState.turn === myRole ? "دورك الآن" : `بانتظار اللاعب ${gameState.turn}`;
-        setStatus(`الدور الحالي: ${gameState.turn} (${turnText})`, "#ffffff");
+        const turnText = gameState.turn === myRole ? "دورك الآن" : `بانتظار ${gameState.turn}`;
+        setStatus(`${gameState.turn}'s turn (${turnText})`, "#ffffff");
       }
     }
 
@@ -336,12 +478,12 @@
 
       conn.on("close", () => {
         isConnected = false;
-        setStatus("انقطع الاتصال مع اللاعب الآخر", "#ff8c69");
+        setStatus("انقطع الاتصال مع اللاعب الآخر", "#fff9c4");
       });
 
       conn.on("error", () => {
         isConnected = false;
-        setStatus("تعذر نقل البيانات بين الجهازين بسبب قيود الشبكة", "#ff8c69");
+        setStatus("تعذر نقل البيانات بين الجهازين", "#fff9c4");
       });
     }
 
@@ -396,7 +538,7 @@
 
       hostPeer.on("disconnected", () => {
         if (!isConnected) {
-          setStatus("انقطع الاتصال بخادم الغرف، أعد المحاولة", "#ff8c69");
+          setStatus("انقطع الاتصال بخادم الغرف، أعد المحاولة", "#fff9c4");
         }
       });
 
@@ -416,10 +558,10 @@
           });
 
           guestPeer.on("error", () => {
-            setStatus("تعذر الاتصال بالغرفة، تأكد من وجود مضيف نشط أو أضف TURN", "#ff8c69");
+            setStatus("تعذر الاتصال بالغرفة، حاول مرة أخرى", "#fff9c4");
           });
         } else {
-          setStatus(`حدث خطأ في الاتصال (${err?.type || "network"})`, "#ff8c69");
+          setStatus(`حدث خطأ في الاتصال (${err?.type || "network"})`, "#fff9c4");
         }
       });
     }
@@ -437,7 +579,7 @@
       const inviteUrl = buildRoomUrl(roomName);
       try {
         await navigator.clipboard.writeText(inviteUrl);
-        setStatus("تم نسخ رابط الغرفة! أرسله للشخص الآخر", "#4caf50");
+        setStatus("تم نسخ رابط الغرفة! أرسله للشخص الآخر", "#fff9c4");
       } catch {
         window.prompt("انسخ رابط الغرفة:", inviteUrl);
       }
