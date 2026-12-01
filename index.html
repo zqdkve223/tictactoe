@@ -272,340 +272,60 @@
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script>
-    /* ========= الخلفية المتحركة: Yasmeen + Jameel + قلوب ========= */
-    (function initCuteBackground() {
-      const container = document.getElementById("ambient-bg");
-      const items = [
-        { text: "Yasmeen", kind: "name" },
-        { text: "Jameel", kind: "name" },
-        { text: "♥", kind: "heart" },
-        { text: "♡", kind: "heart" },
-        { text: "❤", kind: "heart" },
-        { text: "💗", kind: "heart" }
-      ];
+    /* ========= أصوات غبية ومضحكة (Web Audio API) ========= */
+    const goofySound = (function () {
+      let ctx = null;
 
-      function spawnItem() {
-        const chosen = items[Math.floor(Math.random() * items.length)];
-        const el = document.createElement("span");
-        el.textContent = chosen.text;
-        el.className = "floating-item " + (chosen.kind === "name" ? "floating-name" : "floating-heart");
-
-        const leftPercent = Math.random() * 92;
-        const duration = 8 + Math.random() * 7; // بين 8 و 15 ثانية
-        const driftX = (Math.random() * 90 - 45).toFixed(0) + "px";
-        const rotStart = (Math.random() * 20 - 10).toFixed(0) + "deg";
-        const rotEnd = (Math.random() * 28 - 14).toFixed(0) + "deg";
-        const fontSize = chosen.kind === "name"
-          ? (15 + Math.random() * 9).toFixed(0) + "px"
-          : (16 + Math.random() * 12).toFixed(0) + "px";
-
-        el.style.left = leftPercent + "%";
-        el.style.fontSize = fontSize;
-        el.style.animationDuration = duration + "s";
-        el.style.setProperty("--drift-x", driftX);
-        el.style.setProperty("--rot-start", rotStart);
-        el.style.setProperty("--rot-end", rotEnd);
-
-        container.appendChild(el);
-        setTimeout(() => el.remove(), duration * 1000 + 200);
-      }
-
-      // توزيع أولي مباشر عند فتح الصفحة حتى تبدو الخلفية مليئة ومتحركة فوراً
-      for (let i = 0; i < 16; i++) {
-        spawnItem();
-      }
-      setInterval(spawnItem, 650);
-    })();
-
-    /* ========= منطق اللعبة والأونلاين ========= */
-    const ROWS = 6;
-    const COLS = 10;
-    const WIN_COUNT = 4;
-
-    const PEER_OPTIONS = {
-      config: {
-        iceServers: [
-          { urls: "stun:stun.l.google.com:19302" },
-          { urls: "stun:stun1.l.google.com:19302" },
-          { urls: "stun:stun2.l.google.com:19302" }
-        ]
-      }
-    };
-
-    const boardEl = document.getElementById("board");
-    const statusEl = document.getElementById("status");
-    const roomInput = document.getElementById("roomInput");
-    const joinBtn = document.getElementById("joinBtn");
-    const copyLinkBtn = document.getElementById("copyLinkBtn");
-    const restartBtn = document.getElementById("restartBtn");
-    const roleBadge = document.getElementById("roleBadge");
-
-    let peer = null;
-    let conn = null;
-    let myRole = "X";
-    let isConnected = false;
-    let currentRoom = "";
-
-    let gameState = {
-      board: emptyBoard(),
-      turn: "X",
-      winner: null,
-      winCells: []
-    };
-
-    function emptyBoard() {
-      return Array.from({ length: ROWS }, () => Array(COLS).fill(""));
-    }
-
-    function sanitizeRoomId(name) {
-      const cleaned = name.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-");
-      return "xo60-" + (cleaned || "default");
-    }
-
-    function setStatus(text, color = "#ffffff") {
-      statusEl.textContent = text;
-      statusEl.style.color = color;
-    }
-
-    function checkWin(grid) {
-      const directions = [[0, 1], [1, 0], [1, 1], [-1, 1]];
-      for (let r = 0; r < ROWS; r++) {
-        for (let c = 0; c < COLS; c++) {
-          const player = grid[r][c];
-          if (!player) continue;
-          for (const [dr, dc] of directions) {
-            const endR = r + dr * (WIN_COUNT - 1);
-            const endC = c + dc * (WIN_COUNT - 1);
-            if (endR >= 0 && endR < ROWS && endC >= 0 && endC < COLS) {
-              const cells = [];
-              for (let i = 0; i < WIN_COUNT; i++) {
-                cells.push([r + dr * i, c + dc * i]);
-              }
-              if (cells.every(([rr, cc]) => grid[rr][cc] === player)) {
-                return { winner: player, winCells: cells };
-              }
-            }
-          }
+      function getCtx() {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+        if (!ctx) ctx = new AudioCtx();
+        if (ctx.state === "suspended") {
+          ctx.resume().catch(() => {});
         }
+        return ctx;
       }
-      const isFull = grid.every(row => row.every(cell => cell !== ""));
-      if (isFull) return { winner: "TIE", winCells: [] };
-      return null;
-    }
 
-    function renderBoard() {
-      boardEl.innerHTML = "";
-      const winSet = new Set((gameState.winCells || []).map(([r, c]) => `${r}-${c}`));
+      function playTone(freqStart, freqEnd, duration, type, delay = 0, gainPeak = 0.16) {
+        const c = getCtx();
+        if (!c) return;
+        const startTime = c.currentTime + delay;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
 
-      for (let r = 0; r < ROWS; r++) {
-        for (let c = 0; c < COLS; c++) {
-          const val = gameState.board[r][c];
-          const btn = document.createElement("div");
-          btn.className = "cell";
-          if (val === "O") btn.classList.add("o-mark");
-          if (winSet.has(`${r}-${c}`)) btn.classList.add("win");
-          btn.textContent = val;
-          btn.addEventListener("click", () => handleMove(r, c));
-          boardEl.appendChild(btn);
+        osc.type = type;
+        osc.frequency.setValueAtTime(freqStart, startTime);
+        if (freqEnd !== freqStart) {
+          osc.frequency.exponentialRampToValueAtTime(Math.max(55, freqEnd), startTime + duration);
         }
+
+        gain.gain.setValueAtTime(0.001, startTime);
+        gain.gain.linearRampToValueAtTime(gainPeak, startTime + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+
+        osc.connect(gain);
+        gain.connect(c.destination);
+
+        osc.start(startTime);
+        osc.stop(startTime + duration + 0.02);
       }
 
-      if (!isConnected) {
-        return;
-      }
-
-      if (gameState.winner === "TIE") {
-        setStatus("Tie! تعادل", "#fff9c4");
-      } else if (gameState.winner) {
-        setStatus(`${gameState.winner} is the winner!`, "#fff9c4");
-      } else {
-        const turnText = gameState.turn === myRole ? "دورك الآن" : `بانتظار ${gameState.turn}`;
-        setStatus(`${gameState.turn}'s turn (${turnText})`, "#ffffff");
-      }
-    }
-
-    function syncAndRender() {
-      renderBoard();
-      if (conn && conn.open) {
-        conn.send({ type: "STATE", state: gameState });
-      }
-    }
-
-    function handleMove(r, c) {
-      if (!isConnected) return;
-      if (gameState.winner) return;
-      if (gameState.turn !== myRole) return;
-      if (gameState.board[r][c] !== "") return;
-
-      const nextBoard = gameState.board.map(row => [...row]);
-      nextBoard[r][c] = myRole;
-
-      const result = checkWin(nextBoard);
-      gameState = {
-        board: nextBoard,
-        turn: myRole === "X" ? "O" : "X",
-        winner: result ? result.winner : null,
-        winCells: result ? result.winCells : []
-      };
-
-      syncAndRender();
-    }
-
-    function setupConnection(activeConn) {
-      conn = activeConn;
-
-      conn.on("open", () => {
-        isConnected = true;
-        if (myRole === "X") {
-          gameState = {
-            board: emptyBoard(),
-            turn: "X",
-            winner: null,
-            winCells: []
-          };
-          syncAndRender();
+      // صوت ضغطة غبي ومطاطي
+      function popMove() {
+        const mode = Math.floor(Math.random() * 3);
+        if (mode === 0) {
+          const base = 240 + Math.random() * 280;
+          playTone(base, base * 1.55, 0.11, "triangle", 0, 0.18);
+        } else if (mode === 1) {
+          const base = 420 + Math.random() * 260;
+          playTone(base, base * 0.45, 0.12, "sine", 0, 0.18);
         } else {
-          renderBoard();
+          const base = 190 + Math.random() * 140;
+          playTone(base, base * 1.3, 0.09, "square", 0, 0.08);
         }
-      });
-
-      conn.on("data", (msg) => {
-        if (msg && msg.type === "STATE" && msg.state) {
-          gameState = msg.state;
-          renderBoard();
-        }
-      });
-
-      conn.on("close", () => {
-        isConnected = false;
-        setStatus("انقطع الاتصال مع اللاعب الآخر", "#fff9c4");
-      });
-
-      conn.on("error", () => {
-        isConnected = false;
-        setStatus("تعذر نقل البيانات بين الجهازين", "#fff9c4");
-      });
-    }
-
-    function cleanupPeer() {
-      isConnected = false;
-      if (conn) {
-        try { conn.close(); } catch {}
-        conn = null;
       }
-      if (peer) {
-        try { peer.destroy(); } catch {}
-        peer = null;
-      }
-    }
 
-    function joinRoom() {
-      const rawName = roomInput.value.trim();
-      if (!rawName) return;
-
-      cleanupPeer();
-      currentRoom = rawName;
-      const roomId = sanitizeRoomId(rawName);
-
-      gameState = {
-        board: emptyBoard(),
-        turn: "X",
-        winner: null,
-        winCells: []
-      };
-      renderBoard();
-
-      myRole = "X";
-      roleBadge.textContent = "دورك: X";
-      setStatus("جاري إنشاء الغرفة وانتظار اللاعب الآخر...");
-
-      const hostPeer = new Peer(roomId, PEER_OPTIONS);
-      peer = hostPeer;
-
-      hostPeer.on("open", () => {
-        if (!isConnected) {
-          setStatus("الغرفة جاهزة! انسخ الرابط وأرسله للاعب الآخر");
-        }
-      });
-
-      hostPeer.on("connection", (incomingConn) => {
-        if (conn && conn.open) {
-          incomingConn.close();
-          return;
-        }
-        setupConnection(incomingConn);
-      });
-
-      hostPeer.on("disconnected", () => {
-        if (!isConnected) {
-          setStatus("انقطع الاتصال بخادم الغرف، أعد المحاولة", "#fff9c4");
-        }
-      });
-
-      hostPeer.on("error", (err) => {
-        if (err && err.type === "unavailable-id") {
-          try { hostPeer.destroy(); } catch {}
-          myRole = "O";
-          roleBadge.textContent = "دورك: O";
-          setStatus("جاري الاتصال بالغرفة...");
-
-          const guestPeer = new Peer(PEER_OPTIONS);
-          peer = guestPeer;
-
-          guestPeer.on("open", () => {
-            const outgoing = guestPeer.connect(roomId, { reliable: true });
-            setupConnection(outgoing);
-          });
-
-          guestPeer.on("error", () => {
-            setStatus("تعذر الاتصال بالغرفة، حاول مرة أخرى", "#fff9c4");
-          });
-        } else {
-          setStatus(`حدث خطأ في الاتصال (${err?.type || "network"})`, "#fff9c4");
-        }
-      });
-    }
-
-    function buildRoomUrl(roomName) {
-      const url = new URL(window.location.href);
-      url.searchParams.set("room", roomName);
-      return url.toString();
-    }
-
-    copyLinkBtn.addEventListener("click", async () => {
-      const roomName = roomInput.value.trim();
-      if (!roomName) return;
-
-      const inviteUrl = buildRoomUrl(roomName);
-      try {
-        await navigator.clipboard.writeText(inviteUrl);
-        setStatus("تم نسخ رابط الغرفة! أرسله للشخص الآخر", "#fff9c4");
-      } catch {
-        window.prompt("انسخ رابط الغرفة:", inviteUrl);
-      }
-    });
-
-    restartBtn.addEventListener("click", () => {
-      if (!isConnected) return;
-      gameState = {
-        board: emptyBoard(),
-        turn: "X",
-        winner: null,
-        winCells: []
-      };
-      syncAndRender();
-    });
-
-    joinBtn.addEventListener("click", joinRoom);
-
-    renderBoard();
-
-    const params = new URLSearchParams(window.location.search);
-    const roomFromUrl = params.get("room");
-    if (roomFromUrl) {
-      roomInput.value = roomFromUrl;
-      joinRoom();
-    }
-  </script>
-</body>
-</html>
+      // صوت ريستارت وتوزيع عشوائي مضحك
+      function boingShuffle() {
+        playTone(180, 520, 0.14, "sine", 0, 0.14);
+        playTone(520, 220, 0.14, "triangle", 0.1
